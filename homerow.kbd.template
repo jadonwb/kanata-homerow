@@ -1,0 +1,76 @@
+;; Kanata Bilateral Homerow Mods (QMK-style)
+;; GACS order: GUI, Alt, Ctrl, Shift (left) | Shift, Ctrl, Alt, GUI (right)
+;;
+;; Uses tap-hold-keys with same-hand tap-on-press for bilateral safety.
+;; Opposite-hand / unknown keys use PermissiveHold — the decision is deferred
+;; until the interrupting key is released (or hold timeout expires).
+;; This matches QMK's default bilateral homerow mod behavior.
+;;
+;; Requires Kanata v1.12.0+
+;;
+;; Install: ./install.sh [--device /dev/input/by-path/...] [--enable]
+;;
+;; Docs:
+;;   https://github.com/jtroo/kanata/blob/main/docs/config.adoc#tap-hold
+
+(defcfg
+  ;; Auto-detect keyboard(s) by default. Use --device with install.sh to target one.
+  ;; {{DEVICE}}
+  process-unmapped-keys yes
+
+  ;; Fast typing guard: if any key was pressed within 150ms of a homerow key,
+  ;; immediately resolve as tap — prevents accidental modifier activation
+  ;; during fast typing.
+  tap-hold-require-prior-idle 150
+)
+
+(defsrc
+  caps a   s   d   f   j   k   l   ;
+)
+
+(deflayer base
+  @cap  @a   @s   @d   @f   @j   @k   @l   @;
+)
+
+(deflayer nohrm
+  ;; Hold Caps to temporarily disable all homerow mods.
+  ;; All keys pass through unmodified.
+  @cap  a    s    d    f    j    k    l    ;
+)
+
+(defvar
+  tr 150  ;; tap-repress timeout (double-tap repeat window)
+  ht 200  ;; hold timeout (hold activates after this if nothing else happens)
+)
+
+;; Keys assigned to each hand below.
+;; Same-hand keys in tap-on-press trigger immediate tap — no accidental mods during rolls.
+;; ALL other keys (numbers, symbols, space, enter, etc.) use PermissiveHold:
+;;   they trigger hold when pressed+released while the HRM key is held.
+
+(defalias
+  ;; Caps: tap sends CapsLock, hold temporarily disables all homerow mods
+  cap (tap-hold $tr 300 caps (layer-while-held nohrm))
+
+  ;; ── Left hand homerow mods (GACS order) ──
+  ;; tap-on-press = same-hand keys → immediate tap (safe for rolls)
+  ;; unlisted keys      → PermissiveHold (hold on press+release)
+  a (tap-hold-keys $tr $ht a lmet
+     (tap-on-press q w e r t a s d f g z x c v b))
+  s (tap-hold-keys $tr $ht s lalt
+     (tap-on-press q w e r t a s d f g z x c v b))
+  d (tap-hold-keys $tr $ht d lctl
+     (tap-on-press q w e r t a s d f g z x c v b))
+  f (tap-hold-keys $tr $ht f lsft
+     (tap-on-press q w e r t a s d f g z x c v b))
+
+  ;; ── Right hand homerow mods (mirrored GACS order) ──
+  j (tap-hold-keys $tr $ht j rsft
+     (tap-on-press y u i o p h j k l ; n m , . /))
+  k (tap-hold-keys $tr $ht k rctl
+     (tap-on-press y u i o p h j k l ; n m , . /))
+  l (tap-hold-keys $tr $ht l ralt
+     (tap-on-press y u i o p h j k l ; n m , . /))
+  ; (tap-hold-keys $tr $ht ; rmet
+     (tap-on-press y u i o p h j k l ; n m , . /))
+)

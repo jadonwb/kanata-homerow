@@ -1,0 +1,27 @@
+[Unit]
+Description=Kanata Bilateral Homerow Mods
+After=graphical-session.target
+Wants=graphical-session.target
+StartLimitBurst=3
+StartLimitIntervalSec=30
+
+[Service]
+Environment=PATH=/usr/local/bin:/usr/local/sbin:/usr/bin:/bin
+Type=simple
+ExecStartPre=/usr/bin/sleep 3
+# Two ways to use this service:
+#   A) systemd autostart:  ./install.sh --enable  (starts on user login)
+#   B) Hyprland autostart: ./install.sh            (Hyprland triggers it)
+#       In your Hyprland Lua config:
+#         hl.on("hyprland.start", function()
+#           hl.exec_cmd("systemctl --user start kanata-homerow.service")
+#         end)
+ExecStart=/usr/bin/kanata --cfg {{CONFIG_PATH}} --no-wait
+Restart=on-failure
+RestartSec=5
+
+# --no-wait is required for Restart=on-failure to work.
+# Without it, kanata waits for stdin on exit, which blocks automatic restart.
+
+[Install]
+WantedBy=default.target
