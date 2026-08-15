@@ -123,6 +123,7 @@ fi
 
 # ── Check groups ────────────────────────────────────────
 MISSING_GROUPS=()
+GROUPS_CHANGED=false
 if ! groups | grep -qw input; then
     MISSING_GROUPS+=("input")
 fi
@@ -146,6 +147,7 @@ if [[ ${#MISSING_GROUPS[@]} -gt 0 ]]; then
         sudo groupadd --system uinput 2>/dev/null || true
         sudo usermod -aG input "$USER"
         sudo usermod -aG uinput "$USER"
+        GROUPS_CHANGED=true
         echo "→ Added $USER to input and uinput groups."
         echo "  You must log out and back in for this to take effect."
     else
@@ -157,41 +159,49 @@ fi
 
 # ── Check /dev/uinput permissions ───────────────────────
 UINPUT="/dev/uinput"
-if [[ ! -c "$UINPUT" ]]; then
+UDEV_RULE='KERNEL=="uinput", MODE="0660", GROUP="uinput", OPTIONS+="static_node=uinput"'
+UDEV_RULE_FILE="/etc/udev/rules.d/99-input.rules"
+MODULES_LOAD_FILE="/etc/modules-load.d/uinput.conf"
+
+uinput_ok=false
+if [[ -w "$UINPUT" ]] && [[ -f "$MODULES_LOAD_FILE" ]] && grep -qx 'uinput' "$MODULES_LOAD_FILE"; then
+    uinput_ok=true
+fi
+
+if $uinput_ok; then
+    echo "→ /dev/uinput is writable and the uinput module is persisted at boot."
+else
     echo ""
-    echo "WARNING: $UINPUT not found. The uinput kernel module may not be loaded."
-    echo "  Try: sudo modprobe uinput"
-    echo ""
-    read -rp "Load uinput module now? (requires sudo) [y/N]: " load_uinput
-    if [[ "$load_uinput" =~ ^[Yy]$ ]]; then
-        sudo modprobe uinput
-        echo "→ uinput module loaded."
+    if [[ ! -c "$UINPUT" ]]; then
+        echo "⚠️  $UINPUT not found — the uinput kernel module is not loaded."
+    else
+        echo "⚠️  $UINPUT is not writable by $USER (mode/group: $(stat -c '%a %G' "$UINPUT"))."
     fi
-elif [[ "$(stat -c '%G' "$UINPUT" 2>/dev/null)" != "uinput" ]]; then
+    if [[ ! -f "$MODULES_LOAD_FILE" ]] || ! grep -qx 'uinput' "$MODULES_LOAD_FILE"; then
+        echo "⚠️  uinput is not configured to load at boot."
+    fi
+    echo "Kanata needs write access to $UINPUT to inject key events."
     echo ""
-    echo "WARNING: $UINPUT has wrong group: $(stat -c '%G' "$UINPUT")"
-    echo "Kanata needs $UINPUT to belong to the uinput group."
+    echo "This fix will:"
+    echo "  1. Install the udev rule:  $UDEV_RULE_FILE"
+    echo "  2. Persist module load:     $MODULES_LOAD_FILE"
+    echo "  3. Reload udev and load the uinput module now"
     echo ""
-    echo "Create a udev rule to fix this:"
-    echo ""
-    echo "  echo 'KERNEL==\"uinput\", MODE=\"0660\", GROUP=\"uinput\", OPTIONS+=\"static_node=uinput\"' \\"
-    echo "    | sudo tee /etc/udev/rules.d/99-input.rules > /dev/null"
-    echo "  sudo udevadm control --reload-rules && sudo udevadm trigger"
-    echo ""
-    read -rp "Create udev rule now? (requires sudo) [y/N]: " fix_udev
-    if [[ "$fix_udev" =~ ^[Yy]$ ]]; then
-        echo 'KERNEL=="uinput", MODE="0660", GROUP="uinput", OPTIONS+="static_node=uinput"' \
-            | sudo tee /etc/udev/rules.d/99-input.rules > /dev/null
-        sudo udevadm control --reload-rules
-        sudo udevadm trigger
+    read -rp "Apply the uinput fix now? (requires sudo) [y/N]: " fix_uinput
+    if [[ "$fix_uinput" =~ ^[Yy]$ ]]; then
+        echo "$UDEV_RULE" | sudo tee "$UDEV_RULE_FILE" > /dev/null
+        echo 'uinput' | sudo tee "$MODULES_LOAD_FILE" > /dev/null
+        sudo udevadm control --reload-rules || true
+        sudo udevadm trigger || true
         sudo modprobe -r uinput 2>/dev/null || true
-        sudo modprobe uinput
-        echo "→ Udev rule created and uinput reinitialized."
+        sudo modprobe uinput || true
+        echo "→ udev rule installed, module persisted, uinput loaded."
+        if [[ ! -w "$UINPUT" ]]; then
+            echo "  Still not writable — log out and back in for group changes to apply."
+        fi
     else
         echo "  Skipping — you'll need to fix this manually before kanata will work."
     fi
-else
-    echo "→ /dev/uinput permissions are correct."
 fi
 
 # ── Create directories ──────────────────────────────────
@@ -214,10 +224,22 @@ systemctl --user daemon-reload
 
 # ── Enable if requested ─────────────────────────────────
 if $ENABLE; then
-    echo "→ Enabling and starting kanata-homerow.service..."
-    systemctl --user enable --now kanata-homerow.service
-    echo ""
-    systemctl --user status kanata-homerow.service --no-pager || true
+    systemctl --user enable kanata-homerow.service
+    if $GROUPS_CHANGED || [[ ! -w "$UINPUT" ]]; then
+        echo "→ Service enabled (starts on next login)."
+        echo "  Not starting now — kanata can't access $UINPUT in this session."
+        if $GROUPS_CHANGED; then
+            echo "  Log out and back in for the group changes to take effect."
+        else
+            echo "  Fix the /dev/uinput permissions, then run:"
+            echo "    systemctl --user start kanata-homerow.service"
+        fi
+    else
+        systemctl --user start kanata-homerow.service
+        echo "→ Service enabled and started."
+        echo ""
+        systemctl --user status kanata-homerow.service --no-pager || true
+    fi
 else
     echo ""
     echo "Service installed but not enabled."
