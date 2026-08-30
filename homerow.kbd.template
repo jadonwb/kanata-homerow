@@ -13,6 +13,9 @@
 ;; Docs:
 ;;   https://github.com/jtroo/kanata/blob/main/docs/config.adoc#tap-hold
 
+linux-continue-if-no-devs-found yes
+linux-device-detect-mode keyboard-only
+
 (defcfg
   ;; Auto-detect keyboard(s) by default. Use --device with install.sh to target one.
   ;; {{DEVICE}}
