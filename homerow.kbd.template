@@ -47,7 +47,7 @@
 )
 
 (defvar
-  tr 150  ;; tap-repress timeout (double-tap repeat window)
+  tr 200  ;; tap-repress timeout (double-tap repeat window)
   ht 200  ;; hold timeout
 )
 
