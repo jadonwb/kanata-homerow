@@ -1,7 +1,5 @@
-#!/bin/bash
-# install.sh — One-command setup for Kanata Bilateral Homerow Mods
-# Repo: ~/c/kanata-homerow
-# Based on official setup: https://github.com/jtroo/kanata/blob/main/docs/setup-linux.md
+#!/usr/bin/env bash
+# install.sh — setup for Kanata Bilateral Homerow Mods
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -9,250 +7,261 @@ CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/kanata"
 CONFIG_FILE="$CONFIG_DIR/homerow.kbd"
 SERVICE_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
 SERVICE_FILE="$SERVICE_DIR/kanata-homerow.service"
-TEMPLATE="$SCRIPT_DIR/homerow.kbd.template"
+CONFIG_TEMPLATE="$SCRIPT_DIR/homerow.kbd.template"
 SERVICE_TEMPLATE="$SCRIPT_DIR/kanata-homerow.service"
 
-ENABLE=false
 DEVICE=""
 
 usage() {
     cat <<EOF
 Usage: $0 [OPTIONS]
 
-One-command setup for Kanata Bilateral Homerow Mods.
+Install Kanata bilateral homerow mods as a systemd user service.
+
+The service is intentionally NOT enabled with systemd. Hyprland should start it
+from Lua after the graphical session is running.
 
 Options:
-  --device <path>   Use a specific keyboard device (default: auto-detect all)
-  --enable          Enable and start the systemd service after install
-  -h, --help        Show this help
+  --device <path>   Restrict Kanata to one input device.
+                    Default: Kanata keyboard-only auto-detection.
+  -h, --help        Show this help.
 
 Examples:
-  $0                          # Auto-detect keyboard, install config + service
-  $0 --enable                 # Auto-detect + enable autostart
+  $0
   $0 --device /dev/input/by-path/platform-i8042-serio-0-event-kbd
-  $0 --device /dev/input/by-path/platform-i8042-serio-0-event-kbd --enable
 
-After install, manage the service with:
-  systemctl --user status  kanata-homerow.service
-  systemctl --user restart kanata-homerow.service
-  systemctl --user stop    kanata-homerow.service
-  systemctl --user disable kanata-homerow.service
+Hyprland/Omarchy autostart:
+  o.exec_on_start("systemctl --user start kanata-homerow.service")
 EOF
 }
 
-# ── Parse args ──────────────────────────────────────────
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --device)
             if [[ $# -lt 2 || -z "$2" ]]; then
-                echo "ERROR: --device requires a path argument"
+                echo "ERROR: --device requires a path argument" >&2
                 exit 1
             fi
             DEVICE="$2"
             shift 2
-            ;;
-        --enable)
-            ENABLE=true
-            shift
             ;;
         -h|--help)
             usage
             exit 0
             ;;
         *)
-            echo "Unknown option: $1"
+            echo "ERROR: unknown option: $1" >&2
             usage
             exit 1
             ;;
     esac
 done
 
-# ── Detect keyboard device ──────────────────────────────
-if [[ -z "$DEVICE" ]]; then
-    shopt -s nullglob
-    devices=(/dev/input/by-path/*-kbd)
-    shopt -u nullglob
-
-    if [[ ${#devices[@]} -eq 0 ]]; then
-        echo "→ No *-kbd devices found — kanata will auto-detect all keyboards."
-    elif [[ ${#devices[@]} -eq 1 ]]; then
-        DEVICE="${devices[0]}"
-        echo "→ Auto-detected keyboard: $DEVICE"
-    else
-        echo "Multiple keyboard devices found. Choose one (or press Enter to auto-detect all):"
-        echo ""
-        for i in "${!devices[@]}"; do
-            printf "  %d) %s\n" "$((i+1))" "${devices[$i]}"
-        done
-        echo ""
-        read -rp "Enter number (1-${#devices[@]}) or Enter to skip: " choice
-        if [[ "$choice" =~ ^[0-9]+$ ]] && (( choice >= 1 && choice <= ${#devices[@]} )); then
-            DEVICE="${devices[$((choice-1))]}"
-        else
-            echo "→ Using kanata auto-detection for all keyboards."
-            DEVICE=""
-        fi
-    fi
-fi
-
-# Validate device if one was chosen
-if [[ -n "$DEVICE" ]]; then
-    if [[ ! -e "$DEVICE" ]]; then
-        echo "ERROR: Device not found: $DEVICE"
-        exit 1
-    fi
-    echo "→ Keyboard device: $DEVICE"
-    DEVICE_LINE="linux-dev ($DEVICE)"
-else
-    DEVICE_LINE=";; linux-dev not set — kanata will auto-detect all keyboards"
-fi
-
-# ── Pre-flight checks ───────────────────────────────────
-for f in "$TEMPLATE" "$SERVICE_TEMPLATE"; do
-    if [[ ! -f "$f" ]]; then
-        echo "ERROR: Missing template file: $f"
-        echo "Make sure you're running install.sh from the repo directory."
+for file in "$CONFIG_TEMPLATE" "$SERVICE_TEMPLATE"; do
+    if [[ ! -f "$file" ]]; then
+        echo "ERROR: missing template: $file" >&2
         exit 1
     fi
 done
 
-if ! command -v kanata &>/dev/null; then
-    echo "WARNING: kanata not found in PATH. Install it first:"
-    echo "  https://github.com/jtroo/kanata#pre-built-executables"
+if ! KANATA_PATH="$(command -v kanata)"; then
+    echo "ERROR: kanata was not found in PATH." >&2
+    echo "Install Kanata first, then run this script again." >&2
+    exit 1
 fi
 
-# ── Check groups ────────────────────────────────────────
-MISSING_GROUPS=()
-GROUPS_CHANGED=false
-if ! groups | grep -qw input; then
-    MISSING_GROUPS+=("input")
-fi
-if ! getent group uinput &>/dev/null; then
-    MISSING_GROUPS+=("uinput (group doesn't exist)")
-elif ! groups | grep -qw uinput; then
-    MISSING_GROUPS+=("uinput")
+if [[ -n "$DEVICE" && ! -e "$DEVICE" ]]; then
+    echo "ERROR: input device does not exist: $DEVICE" >&2
+    exit 1
 fi
 
-if [[ ${#MISSING_GROUPS[@]} -gt 0 ]]; then
+echo "→ Kanata: $KANATA_PATH"
+if [[ -n "$DEVICE" ]]; then
+    echo "→ Input:  $DEVICE"
+else
+    echo "→ Input:  keyboard-only auto-detection"
+fi
+
+# ── Permissions ──────────────────────────────────────────
+
+if ! getent group input >/dev/null; then
+    echo "ERROR: the 'input' group does not exist on this system." >&2
+    exit 1
+fi
+
+if ! getent group uinput >/dev/null; then
     echo ""
-    echo "⚠️  Missing required group memberships:"
-    for g in "${MISSING_GROUPS[@]}"; do
-        echo "   - $g"
-    done
-    echo ""
-    echo "Kanata needs access to /dev/input and /dev/uinput."
-    echo ""
-    read -rp "Fix group memberships now? (requires sudo) [y/N]: " fix_groups
-    if [[ "$fix_groups" =~ ^[Yy]$ ]]; then
-        sudo groupadd --system uinput 2>/dev/null || true
-        sudo usermod -aG input "$USER"
-        sudo usermod -aG uinput "$USER"
-        GROUPS_CHANGED=true
-        echo "→ Added $USER to input and uinput groups."
-        echo "  You must log out and back in for this to take effect."
+    read -rp "Create the required system group 'uinput'? (requires sudo) [Y/n]: " answer
+    if [[ ! "$answer" =~ ^[Nn]$ ]]; then
+        sudo groupadd --system uinput
     else
-        echo "  Skipping — kanata may fail to start until groups are fixed."
+        echo "ERROR: Kanata requires access to /dev/uinput." >&2
+        exit 1
+    fi
+fi
+
+GROUPS_CHANGED=false
+MISSING_GROUPS=()
+
+if ! id -nG "$USER" | tr ' ' '\n' | grep -qx input; then
+    MISSING_GROUPS+=(input)
+fi
+
+if ! id -nG "$USER" | tr ' ' '\n' | grep -qx uinput; then
+    MISSING_GROUPS+=(uinput)
+fi
+
+if ((${#MISSING_GROUPS[@]})); then
+    echo ""
+    echo "Missing group membership: ${MISSING_GROUPS[*]}"
+    read -rp "Add $USER to the missing groups? (requires sudo) [Y/n]: " answer
+    if [[ ! "$answer" =~ ^[Nn]$ ]]; then
+        for group in "${MISSING_GROUPS[@]}"; do
+            sudo usermod -aG "$group" "$USER"
+        done
+        GROUPS_CHANGED=true
+        echo "→ Group membership updated."
+        echo "  Log out and back in before Kanata can use the new groups."
+    else
+        echo "WARNING: Kanata may not be able to access input devices."
     fi
 else
-    echo "→ User is in input and uinput groups."
+    echo "→ User is configured for input and uinput groups."
 fi
 
-# ── Check /dev/uinput permissions ───────────────────────
-UINPUT="/dev/uinput"
-UDEV_RULE='KERNEL=="uinput", MODE="0660", GROUP="uinput", OPTIONS+="static_node=uinput"'
 UDEV_RULE_FILE="/etc/udev/rules.d/99-input.rules"
 MODULES_LOAD_FILE="/etc/modules-load.d/uinput.conf"
+UDEV_RULE='KERNEL=="uinput", MODE="0660", GROUP="uinput", OPTIONS+="static_node=uinput"'
 
-uinput_ok=false
-if [[ -w "$UINPUT" ]] && [[ -f "$MODULES_LOAD_FILE" ]] && grep -qx 'uinput' "$MODULES_LOAD_FILE"; then
-    uinput_ok=true
+need_uinput_setup=false
+
+if [[ ! -f "$MODULES_LOAD_FILE" ]] || ! grep -qx 'uinput' "$MODULES_LOAD_FILE"; then
+    need_uinput_setup=true
 fi
 
-if $uinput_ok; then
-    echo "→ /dev/uinput is writable and the uinput module is persisted at boot."
+if [[ ! -f "$UDEV_RULE_FILE" ]] || ! grep -Fqx "$UDEV_RULE" "$UDEV_RULE_FILE"; then
+    need_uinput_setup=true
+fi
+
+if [[ ! -c /dev/uinput ]]; then
+    need_uinput_setup=true
+fi
+
+if $need_uinput_setup; then
+    echo ""
+    echo "Kanata needs the uinput module and a udev rule for /dev/uinput."
+    read -rp "Install/fix the uinput setup? (requires sudo) [Y/n]: " answer
+    if [[ ! "$answer" =~ ^[Nn]$ ]]; then
+        printf '%s\n' "$UDEV_RULE" | sudo tee "$UDEV_RULE_FILE" >/dev/null
+        printf '%s\n' 'uinput' | sudo tee "$MODULES_LOAD_FILE" >/dev/null
+        sudo udevadm control --reload-rules
+        sudo modprobe uinput
+        sudo udevadm trigger --subsystem-match=misc --action=add 2>/dev/null || sudo udevadm trigger
+        echo "→ uinput setup installed."
+    else
+        echo "WARNING: Kanata may not be able to create its virtual input device."
+    fi
 else
-    echo ""
-    if [[ ! -c "$UINPUT" ]]; then
-        echo "⚠️  $UINPUT not found — the uinput kernel module is not loaded."
-    else
-        echo "⚠️  $UINPUT is not writable by $USER (mode/group: $(stat -c '%a %G' "$UINPUT"))."
-    fi
-    if [[ ! -f "$MODULES_LOAD_FILE" ]] || ! grep -qx 'uinput' "$MODULES_LOAD_FILE"; then
-        echo "⚠️  uinput is not configured to load at boot."
-    fi
-    echo "Kanata needs write access to $UINPUT to inject key events."
-    echo ""
-    echo "This fix will:"
-    echo "  1. Install the udev rule:  $UDEV_RULE_FILE"
-    echo "  2. Persist module load:     $MODULES_LOAD_FILE"
-    echo "  3. Reload udev and load the uinput module now"
-    echo ""
-    read -rp "Apply the uinput fix now? (requires sudo) [y/N]: " fix_uinput
-    if [[ "$fix_uinput" =~ ^[Yy]$ ]]; then
-        echo "$UDEV_RULE" | sudo tee "$UDEV_RULE_FILE" > /dev/null
-        echo 'uinput' | sudo tee "$MODULES_LOAD_FILE" > /dev/null
-        sudo udevadm control --reload-rules || true
-        sudo udevadm trigger || true
-        sudo modprobe -r uinput 2>/dev/null || true
-        sudo modprobe uinput || true
-        echo "→ udev rule installed, module persisted, uinput loaded."
-        if [[ ! -w "$UINPUT" ]]; then
-            echo "  Still not writable — log out and back in for group changes to apply."
-        fi
-    else
-        echo "  Skipping — you'll need to fix this manually before kanata will work."
-    fi
+    echo "→ uinput module/rule setup looks good."
 fi
 
-# ── Create directories ──────────────────────────────────
+# ── Install config and service ───────────────────────────
+
 mkdir -p "$CONFIG_DIR" "$SERVICE_DIR"
 
-# ── Generate kbd config from template ───────────────────
-echo ""
-echo "→ Writing config: $CONFIG_FILE"
-sed "s|;; {{DEVICE}}|$DEVICE_LINE|g" "$TEMPLATE" > "$CONFIG_FILE"
-echo "  Done."
-
-# ── Install systemd service ─────────────────────────────
-echo "→ Installing service: $SERVICE_FILE"
-sed "s|{{CONFIG_PATH}}|$CONFIG_FILE|g" "$SERVICE_TEMPLATE" > "$SERVICE_FILE"
-echo "  Done."
-
-# ── Reload systemd ──────────────────────────────────────
-echo "→ Reloading systemd user daemon..."
-systemctl --user daemon-reload
-
-# ── Enable if requested ─────────────────────────────────
-if $ENABLE; then
-    systemctl --user enable kanata-homerow.service
-    if $GROUPS_CHANGED || [[ ! -w "$UINPUT" ]]; then
-        echo "→ Service enabled (starts on next login)."
-        echo "  Not starting now — kanata can't access $UINPUT in this session."
-        if $GROUPS_CHANGED; then
-            echo "  Log out and back in for the group changes to take effect."
-        else
-            echo "  Fix the /dev/uinput permissions, then run:"
-            echo "    systemctl --user start kanata-homerow.service"
-        fi
-    else
-        systemctl --user start kanata-homerow.service
-        echo "→ Service enabled and started."
-        echo ""
-        systemctl --user status kanata-homerow.service --no-pager || true
-    fi
-else
-    echo ""
-    echo "Service installed but not enabled."
-    echo "To enable autostart: systemctl --user enable --now kanata-homerow.service"
-fi
-
-echo ""
-echo "═══ Install complete ═══"
-echo "Config:  $CONFIG_FILE"
-echo "Service: $SERVICE_FILE"
 if [[ -n "$DEVICE" ]]; then
-    echo "Device:  $DEVICE"
+    DEVICE_CONFIG="linux-dev ($DEVICE)"
 else
-    echo "Device:  auto-detect (all keyboards)"
+    DEVICE_CONFIG=";; linux-dev omitted: use keyboard-only auto-detection"
 fi
+
+config="$(<"$CONFIG_TEMPLATE")"
+config="${config//\{\{DEVICE_CONFIG\}\}/$DEVICE_CONFIG}"
+printf '%s\n' "$config" >"$CONFIG_FILE"
+
+service="$(<"$SERVICE_TEMPLATE")"
+service="${service//\{\{KANATA_PATH\}\}/$KANATA_PATH}"
+service="${service//\{\{CONFIG_PATH\}\}/$CONFIG_FILE}"
+
+# Remove any enablement left behind by older versions of this setup before
+# replacing the unit with the new static, Hyprland-triggered service.
+systemctl --user stop kanata-homerow.service 2>/dev/null || true
+systemctl --user disable kanata-homerow.service 2>/dev/null || true
+
+printf '%s\n' "$service" >"$SERVICE_FILE"
+
+systemctl --user daemon-reload
+systemctl --user reset-failed kanata-homerow.service 2>/dev/null || true
+
+echo "→ Config:  $CONFIG_FILE"
+echo "→ Service: $SERVICE_FILE"
+
+if "$KANATA_PATH" --cfg "$CONFIG_FILE" --check >/dev/null; then
+    echo "→ Kanata configuration check passed."
+else
+    echo "ERROR: Kanata rejected the generated configuration." >&2
+    "$KANATA_PATH" --cfg "$CONFIG_FILE" --check
+    exit 1
+fi
+
+# ── Current-session checks/start ─────────────────────────
+
+CURRENT_GROUPS="$(id -nG)"
+CURRENT_PERMISSIONS=true
+
+for group in input uinput; do
+    if ! tr ' ' '\n' <<<"$CURRENT_GROUPS" | grep -qx "$group"; then
+        CURRENT_PERMISSIONS=false
+    fi
+done
+
+if [[ ! -w /dev/uinput ]]; then
+    CURRENT_PERMISSIONS=false
+fi
+
+readable_input=false
+shopt -s nullglob
+for dev in /dev/input/event*; do
+    if [[ -r "$dev" ]]; then
+        readable_input=true
+        break
+    fi
+done
+shopt -u nullglob
+
+if ! $readable_input; then
+    CURRENT_PERMISSIONS=false
+fi
+
 echo ""
+if $GROUPS_CHANGED || ! $CURRENT_PERMISSIONS; then
+    echo "Installed successfully, but Kanata was not started in this login session."
+    echo "Log out and back in so the input/uinput group permissions take effect."
+else
+    if systemctl --user start kanata-homerow.service; then
+        echo "→ Kanata is running for the current session."
+    else
+        echo "ERROR: Kanata failed to start." >&2
+        echo "Inspect the failure with:" >&2
+        echo "  journalctl --user -u kanata-homerow.service -b -n 100 --no-pager" >&2
+        exit 1
+    fi
+fi
+
+cat <<'EOF'
+
+Hyprland startup
+-----------------
+Add this to ~/.config/hypr/autostart.lua:
+
+  o.exec_on_start("systemctl --user start kanata-homerow.service")
+
+The unit is intentionally static and is not enabled under default.target.
+Hyprland owns when it starts; systemd owns supervision/restart after that.
+
+Useful commands:
+  systemctl --user status kanata-homerow.service
+  systemctl --user restart kanata-homerow.service
+  systemctl --user stop kanata-homerow.service
+  journalctl --user -u kanata-homerow.service -b
+EOF

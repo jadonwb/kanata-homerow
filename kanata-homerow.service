@@ -1,10 +1,14 @@
 [Unit]
 Description=Kanata Bilateral Homerow Mods
+Documentation=https://github.com/jtroo/kanata
 StartLimitIntervalSec=30
 StartLimitBurst=3
 
 [Service]
 Type=exec
-ExecStart=/usr/bin/kanata --cfg %h/.config/kanata/homerow.kbd --no-wait
+ExecStart={{KANATA_PATH}} --cfg {{CONFIG_PATH}} --no-wait
 Restart=on-failure
 RestartSec=5
+
+# Intentionally no [Install] section.
+# Hyprland starts this service after the graphical session is up.
