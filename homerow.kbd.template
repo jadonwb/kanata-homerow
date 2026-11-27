@@ -4,9 +4,13 @@
 ;; defhands lists only the alphabet and symbol keys on the three middle rows.
 ;; A homerow key becomes its modifier after the hold timeout or when an
 ;; opposite-hand middle-row key is pressed and released while it is held, and
-;; stays active for the other hand. A same-hand middle-row letter or symbol
-;; cancels an active hold: it releases the modifier, types the homerow letter,
-;; types the pressed key, and drops the cancel layer.
+;; stays active for the other hand.
+;;
+;; A same-hand middle-row letter or symbol cancels an active hold: it releases
+;; the modifiers, types the homerow letter, types the pressed key, and drops
+;; the cancel layers. A same-hand homerow key instead stacks: tap it to cancel,
+;; hold it to add its modifier. S held then F held gives Alt+Shift; S held then
+;; F tapped gives "sf".
 ;;
 ;; Every other key (the number row, Tab, Caps, Enter, Backspace, modifiers,
 ;; function keys, navigation, numpad, media keys) forces the hold, so either
@@ -45,8 +49,8 @@
   tap-hold-require-prior-idle 0
 )
 
-;; Only the three middle rows participate in the same-hand rule. B and the
-;; left modifiers are left hand; Y and the right modifiers are right hand.
+;; Only the three middle rows participate in the same-hand rule. B is left
+;; hand and Y is right hand; the symbol keys follow the same physical split.
 ;;
 ;; Keys outside this list are unknown to the hand detector. (unknown-hand hold)
 ;; makes them force the hold, so the number row and every other key work with
@@ -78,21 +82,24 @@
   disable-hrm (layer-switch nohrm)
   enable-hrm  (layer-switch base)
 
-  ;; Cancel helpers: release every modifier, drop the cancel layer, then type
+  ;; Cancel helpers: release every modifier and every cancel layer, then type
   ;; the homerow letter before the key that caused the cancel.
   release-all-mods (multi
     (release-key lsft) (release-key rsft)
     (release-key lalt) (release-key ralt)
     (release-key lctl) (release-key rctl)
     (release-key lmet) (release-key rmet))
-  cancel-a (multi @release-all-mods (release-layer a-cancel) a)
-  cancel-s (multi @release-all-mods (release-layer s-cancel) s)
-  cancel-d (multi @release-all-mods (release-layer d-cancel) d)
-  cancel-f (multi @release-all-mods (release-layer f-cancel) f)
-  cancel-j (multi @release-all-mods (release-layer j-cancel) j)
-  cancel-k (multi @release-all-mods (release-layer k-cancel) k)
-  cancel-l (multi @release-all-mods (release-layer l-cancel) l)
-  cancel-semicolon (multi @release-all-mods (release-layer semicolon-cancel) ;)
+  release-all-cancel-layers (multi
+    (release-layer a-cancel) (release-layer s-cancel) (release-layer d-cancel) (release-layer f-cancel)
+    (release-layer j-cancel) (release-layer k-cancel) (release-layer l-cancel) (release-layer semicolon-cancel))
+  cancel-a (multi @release-all-mods @release-all-cancel-layers a)
+  cancel-s (multi @release-all-mods @release-all-cancel-layers s)
+  cancel-d (multi @release-all-mods @release-all-cancel-layers d)
+  cancel-f (multi @release-all-mods @release-all-cancel-layers f)
+  cancel-j (multi @release-all-mods @release-all-cancel-layers j)
+  cancel-k (multi @release-all-mods @release-all-cancel-layers k)
+  cancel-l (multi @release-all-mods @release-all-cancel-layers l)
+  cancel-semicolon (multi @release-all-mods @release-all-cancel-layers ;)
 
   hrm-a (tap-hold-opposite-hand-release $ht a
       (multi lmet (layer-while-held a-cancel))
@@ -136,102 +143,342 @@
       (timeout hold) (tap-repress-timeout $tr))
 )
 
-;; A held: same-hand middle-row keys cancel; opposite homerow keys are plain.
+;; A held: same-hand HRMs stack; other same-hand keys cancel; opposite HRMs are plain.
 (deflayermap (a-cancel)
-  caps _ a _ s (multi @cancel-a s)
-  d (multi @cancel-a d) f (multi @cancel-a f) j j
-  k k l l ; ;
-  f8 _ q (multi @cancel-a q) w (multi @cancel-a w)
-  e (multi @cancel-a e) r (multi @cancel-a r) t (multi @cancel-a t)
-  g (multi @cancel-a g) z (multi @cancel-a z) x (multi @cancel-a x)
-  c (multi @cancel-a c) v (multi @cancel-a v) b (multi @cancel-a b)
+  caps _
+  a _
+  s (tap-hold-opposite-hand-release $ht
+      (multi @cancel-a s)
+      (multi lalt (layer-while-held s-cancel))
+      (same-hand tap) (unknown-hand hold)
+      (neutral-keys spc) (neutral tap)
+      (timeout hold) (tap-repress-timeout $tr))
+  d (tap-hold-opposite-hand-release $ht
+      (multi @cancel-a d)
+      (multi lctl (layer-while-held d-cancel))
+      (same-hand tap) (unknown-hand hold)
+      (neutral-keys spc) (neutral tap)
+      (timeout hold) (tap-repress-timeout $tr))
+  f (tap-hold-opposite-hand-release $ht
+      (multi @cancel-a f)
+      (multi lsft (layer-while-held f-cancel))
+      (same-hand tap) (unknown-hand hold)
+      (neutral-keys spc) (neutral tap)
+      (timeout hold) (tap-repress-timeout $tr))
+  j j
+  k k
+  l l
+  ; ;
+  f8 _
+  q (multi @cancel-a q)
+  w (multi @cancel-a w)
+  e (multi @cancel-a e)
+  r (multi @cancel-a r)
+  t (multi @cancel-a t)
+  g (multi @cancel-a g)
+  z (multi @cancel-a z)
+  x (multi @cancel-a x)
+  c (multi @cancel-a c)
+  v (multi @cancel-a v)
+  b (multi @cancel-a b)
   lsgt (multi @cancel-a lsgt)
 )
 
-;; S held: same-hand middle-row keys cancel; opposite homerow keys are plain.
+;; S held: same-hand HRMs stack; other same-hand keys cancel; opposite HRMs are plain.
 (deflayermap (s-cancel)
-  caps _ a (multi @cancel-s a) s _
-  d (multi @cancel-s d) f (multi @cancel-s f) j j
-  k k l l ; ;
-  f8 _ q (multi @cancel-s q) w (multi @cancel-s w)
-  e (multi @cancel-s e) r (multi @cancel-s r) t (multi @cancel-s t)
-  g (multi @cancel-s g) z (multi @cancel-s z) x (multi @cancel-s x)
-  c (multi @cancel-s c) v (multi @cancel-s v) b (multi @cancel-s b)
+  caps _
+  a (tap-hold-opposite-hand-release $ht
+      (multi @cancel-s a)
+      (multi lmet (layer-while-held a-cancel))
+      (same-hand tap) (unknown-hand hold)
+      (neutral-keys spc) (neutral tap)
+      (timeout hold) (tap-repress-timeout $tr))
+  s _
+  d (tap-hold-opposite-hand-release $ht
+      (multi @cancel-s d)
+      (multi lctl (layer-while-held d-cancel))
+      (same-hand tap) (unknown-hand hold)
+      (neutral-keys spc) (neutral tap)
+      (timeout hold) (tap-repress-timeout $tr))
+  f (tap-hold-opposite-hand-release $ht
+      (multi @cancel-s f)
+      (multi lsft (layer-while-held f-cancel))
+      (same-hand tap) (unknown-hand hold)
+      (neutral-keys spc) (neutral tap)
+      (timeout hold) (tap-repress-timeout $tr))
+  j j
+  k k
+  l l
+  ; ;
+  f8 _
+  q (multi @cancel-s q)
+  w (multi @cancel-s w)
+  e (multi @cancel-s e)
+  r (multi @cancel-s r)
+  t (multi @cancel-s t)
+  g (multi @cancel-s g)
+  z (multi @cancel-s z)
+  x (multi @cancel-s x)
+  c (multi @cancel-s c)
+  v (multi @cancel-s v)
+  b (multi @cancel-s b)
   lsgt (multi @cancel-s lsgt)
 )
 
-;; D held: same-hand middle-row keys cancel; opposite homerow keys are plain.
+;; D held: same-hand HRMs stack; other same-hand keys cancel; opposite HRMs are plain.
 (deflayermap (d-cancel)
-  caps _ a (multi @cancel-d a) s (multi @cancel-d s)
-  d _ f (multi @cancel-d f) j j
-  k k l l ; ;
-  f8 _ q (multi @cancel-d q) w (multi @cancel-d w)
-  e (multi @cancel-d e) r (multi @cancel-d r) t (multi @cancel-d t)
-  g (multi @cancel-d g) z (multi @cancel-d z) x (multi @cancel-d x)
-  c (multi @cancel-d c) v (multi @cancel-d v) b (multi @cancel-d b)
+  caps _
+  a (tap-hold-opposite-hand-release $ht
+      (multi @cancel-d a)
+      (multi lmet (layer-while-held a-cancel))
+      (same-hand tap) (unknown-hand hold)
+      (neutral-keys spc) (neutral tap)
+      (timeout hold) (tap-repress-timeout $tr))
+  s (tap-hold-opposite-hand-release $ht
+      (multi @cancel-d s)
+      (multi lalt (layer-while-held s-cancel))
+      (same-hand tap) (unknown-hand hold)
+      (neutral-keys spc) (neutral tap)
+      (timeout hold) (tap-repress-timeout $tr))
+  d _
+  f (tap-hold-opposite-hand-release $ht
+      (multi @cancel-d f)
+      (multi lsft (layer-while-held f-cancel))
+      (same-hand tap) (unknown-hand hold)
+      (neutral-keys spc) (neutral tap)
+      (timeout hold) (tap-repress-timeout $tr))
+  j j
+  k k
+  l l
+  ; ;
+  f8 _
+  q (multi @cancel-d q)
+  w (multi @cancel-d w)
+  e (multi @cancel-d e)
+  r (multi @cancel-d r)
+  t (multi @cancel-d t)
+  g (multi @cancel-d g)
+  z (multi @cancel-d z)
+  x (multi @cancel-d x)
+  c (multi @cancel-d c)
+  v (multi @cancel-d v)
+  b (multi @cancel-d b)
   lsgt (multi @cancel-d lsgt)
 )
 
-;; F held: same-hand middle-row keys cancel; opposite homerow keys are plain.
+;; F held: same-hand HRMs stack; other same-hand keys cancel; opposite HRMs are plain.
 (deflayermap (f-cancel)
-  caps _ a (multi @cancel-f a) s (multi @cancel-f s)
-  d (multi @cancel-f d) f _ j j
-  k k l l ; ;
-  f8 _ q (multi @cancel-f q) w (multi @cancel-f w)
-  e (multi @cancel-f e) r (multi @cancel-f r) t (multi @cancel-f t)
-  g (multi @cancel-f g) z (multi @cancel-f z) x (multi @cancel-f x)
-  c (multi @cancel-f c) v (multi @cancel-f v) b (multi @cancel-f b)
+  caps _
+  a (tap-hold-opposite-hand-release $ht
+      (multi @cancel-f a)
+      (multi lmet (layer-while-held a-cancel))
+      (same-hand tap) (unknown-hand hold)
+      (neutral-keys spc) (neutral tap)
+      (timeout hold) (tap-repress-timeout $tr))
+  s (tap-hold-opposite-hand-release $ht
+      (multi @cancel-f s)
+      (multi lalt (layer-while-held s-cancel))
+      (same-hand tap) (unknown-hand hold)
+      (neutral-keys spc) (neutral tap)
+      (timeout hold) (tap-repress-timeout $tr))
+  d (tap-hold-opposite-hand-release $ht
+      (multi @cancel-f d)
+      (multi lctl (layer-while-held d-cancel))
+      (same-hand tap) (unknown-hand hold)
+      (neutral-keys spc) (neutral tap)
+      (timeout hold) (tap-repress-timeout $tr))
+  f _
+  j j
+  k k
+  l l
+  ; ;
+  f8 _
+  q (multi @cancel-f q)
+  w (multi @cancel-f w)
+  e (multi @cancel-f e)
+  r (multi @cancel-f r)
+  t (multi @cancel-f t)
+  g (multi @cancel-f g)
+  z (multi @cancel-f z)
+  x (multi @cancel-f x)
+  c (multi @cancel-f c)
+  v (multi @cancel-f v)
+  b (multi @cancel-f b)
   lsgt (multi @cancel-f lsgt)
 )
 
-;; J held: same-hand middle-row keys cancel; opposite homerow keys are plain.
+;; J held: same-hand HRMs stack; other same-hand keys cancel; opposite HRMs are plain.
 (deflayermap (j-cancel)
-  caps _ a a s s
-  d d f f j _
-  k (multi @cancel-j k) l (multi @cancel-j l) ; (multi @cancel-j ;)
-  f8 _ y (multi @cancel-j y) u (multi @cancel-j u)
-  i (multi @cancel-j i) o (multi @cancel-j o) p (multi @cancel-j p)
-  h (multi @cancel-j h) ' (multi @cancel-j ') n (multi @cancel-j n)
-  m (multi @cancel-j m) , (multi @cancel-j ,) . (multi @cancel-j .)
-  / (multi @cancel-j /) [ (multi @cancel-j [) ] (multi @cancel-j ])
+  caps _
+  a a
+  s s
+  d d
+  f f
+  j _
+  k (tap-hold-opposite-hand-release $ht
+      (multi @cancel-j k)
+      (multi rctl (layer-while-held k-cancel))
+      (same-hand tap) (unknown-hand hold)
+      (neutral-keys spc) (neutral tap)
+      (timeout hold) (tap-repress-timeout $tr))
+  l (tap-hold-opposite-hand-release $ht
+      (multi @cancel-j l)
+      (multi ralt (layer-while-held l-cancel))
+      (same-hand tap) (unknown-hand hold)
+      (neutral-keys spc) (neutral tap)
+      (timeout hold) (tap-repress-timeout $tr))
+  ; (tap-hold-opposite-hand-release $ht
+      (multi @cancel-j ;)
+      (multi rmet (layer-while-held semicolon-cancel))
+      (same-hand tap) (unknown-hand hold)
+      (neutral-keys spc) (neutral tap)
+      (timeout hold) (tap-repress-timeout $tr))
+  f8 _
+  y (multi @cancel-j y)
+  u (multi @cancel-j u)
+  i (multi @cancel-j i)
+  o (multi @cancel-j o)
+  p (multi @cancel-j p)
+  h (multi @cancel-j h)
+  ' (multi @cancel-j ')
+  n (multi @cancel-j n)
+  m (multi @cancel-j m)
+  , (multi @cancel-j ,)
+  . (multi @cancel-j .)
+  / (multi @cancel-j /)
+  [ (multi @cancel-j [)
+  ] (multi @cancel-j ])
   \ (multi @cancel-j \)
 )
 
-;; K held: same-hand middle-row keys cancel; opposite homerow keys are plain.
+;; K held: same-hand HRMs stack; other same-hand keys cancel; opposite HRMs are plain.
 (deflayermap (k-cancel)
-  caps _ a a s s
-  d d f f j (multi @cancel-k j)
-  k _ l (multi @cancel-k l) ; (multi @cancel-k ;)
-  f8 _ y (multi @cancel-k y) u (multi @cancel-k u)
-  i (multi @cancel-k i) o (multi @cancel-k o) p (multi @cancel-k p)
-  h (multi @cancel-k h) ' (multi @cancel-k ') n (multi @cancel-k n)
-  m (multi @cancel-k m) , (multi @cancel-k ,) . (multi @cancel-k .)
-  / (multi @cancel-k /) [ (multi @cancel-k [) ] (multi @cancel-k ])
+  caps _
+  a a
+  s s
+  d d
+  f f
+  j (tap-hold-opposite-hand-release $ht
+      (multi @cancel-k j)
+      (multi rsft (layer-while-held j-cancel))
+      (same-hand tap) (unknown-hand hold)
+      (neutral-keys spc) (neutral tap)
+      (timeout hold) (tap-repress-timeout $tr))
+  k _
+  l (tap-hold-opposite-hand-release $ht
+      (multi @cancel-k l)
+      (multi ralt (layer-while-held l-cancel))
+      (same-hand tap) (unknown-hand hold)
+      (neutral-keys spc) (neutral tap)
+      (timeout hold) (tap-repress-timeout $tr))
+  ; (tap-hold-opposite-hand-release $ht
+      (multi @cancel-k ;)
+      (multi rmet (layer-while-held semicolon-cancel))
+      (same-hand tap) (unknown-hand hold)
+      (neutral-keys spc) (neutral tap)
+      (timeout hold) (tap-repress-timeout $tr))
+  f8 _
+  y (multi @cancel-k y)
+  u (multi @cancel-k u)
+  i (multi @cancel-k i)
+  o (multi @cancel-k o)
+  p (multi @cancel-k p)
+  h (multi @cancel-k h)
+  ' (multi @cancel-k ')
+  n (multi @cancel-k n)
+  m (multi @cancel-k m)
+  , (multi @cancel-k ,)
+  . (multi @cancel-k .)
+  / (multi @cancel-k /)
+  [ (multi @cancel-k [)
+  ] (multi @cancel-k ])
   \ (multi @cancel-k \)
 )
 
-;; L held: same-hand middle-row keys cancel; opposite homerow keys are plain.
+;; L held: same-hand HRMs stack; other same-hand keys cancel; opposite HRMs are plain.
 (deflayermap (l-cancel)
-  caps _ a a s s
-  d d f f j (multi @cancel-l j)
-  k (multi @cancel-l k) l _ ; (multi @cancel-l ;)
-  f8 _ y (multi @cancel-l y) u (multi @cancel-l u)
-  i (multi @cancel-l i) o (multi @cancel-l o) p (multi @cancel-l p)
-  h (multi @cancel-l h) ' (multi @cancel-l ') n (multi @cancel-l n)
-  m (multi @cancel-l m) , (multi @cancel-l ,) . (multi @cancel-l .)
-  / (multi @cancel-l /) [ (multi @cancel-l [) ] (multi @cancel-l ])
+  caps _
+  a a
+  s s
+  d d
+  f f
+  j (tap-hold-opposite-hand-release $ht
+      (multi @cancel-l j)
+      (multi rsft (layer-while-held j-cancel))
+      (same-hand tap) (unknown-hand hold)
+      (neutral-keys spc) (neutral tap)
+      (timeout hold) (tap-repress-timeout $tr))
+  k (tap-hold-opposite-hand-release $ht
+      (multi @cancel-l k)
+      (multi rctl (layer-while-held k-cancel))
+      (same-hand tap) (unknown-hand hold)
+      (neutral-keys spc) (neutral tap)
+      (timeout hold) (tap-repress-timeout $tr))
+  l _
+  ; (tap-hold-opposite-hand-release $ht
+      (multi @cancel-l ;)
+      (multi rmet (layer-while-held semicolon-cancel))
+      (same-hand tap) (unknown-hand hold)
+      (neutral-keys spc) (neutral tap)
+      (timeout hold) (tap-repress-timeout $tr))
+  f8 _
+  y (multi @cancel-l y)
+  u (multi @cancel-l u)
+  i (multi @cancel-l i)
+  o (multi @cancel-l o)
+  p (multi @cancel-l p)
+  h (multi @cancel-l h)
+  ' (multi @cancel-l ')
+  n (multi @cancel-l n)
+  m (multi @cancel-l m)
+  , (multi @cancel-l ,)
+  . (multi @cancel-l .)
+  / (multi @cancel-l /)
+  [ (multi @cancel-l [)
+  ] (multi @cancel-l ])
   \ (multi @cancel-l \)
 )
 
-;; ; held: same-hand middle-row keys cancel; opposite homerow keys are plain.
+;; ; held: same-hand HRMs stack; other same-hand keys cancel; opposite HRMs are plain.
 (deflayermap (semicolon-cancel)
-  caps _ a a s s
-  d d f f j (multi @cancel-semicolon j)
-  k (multi @cancel-semicolon k) l (multi @cancel-semicolon l) ; _
-  f8 _ y (multi @cancel-semicolon y) u (multi @cancel-semicolon u)
-  i (multi @cancel-semicolon i) o (multi @cancel-semicolon o) p (multi @cancel-semicolon p)
-  h (multi @cancel-semicolon h) ' (multi @cancel-semicolon ') n (multi @cancel-semicolon n)
-  m (multi @cancel-semicolon m) , (multi @cancel-semicolon ,) . (multi @cancel-semicolon .)
-  / (multi @cancel-semicolon /) [ (multi @cancel-semicolon [) ] (multi @cancel-semicolon ])
+  caps _
+  a a
+  s s
+  d d
+  f f
+  j (tap-hold-opposite-hand-release $ht
+      (multi @cancel-semicolon j)
+      (multi rsft (layer-while-held j-cancel))
+      (same-hand tap) (unknown-hand hold)
+      (neutral-keys spc) (neutral tap)
+      (timeout hold) (tap-repress-timeout $tr))
+  k (tap-hold-opposite-hand-release $ht
+      (multi @cancel-semicolon k)
+      (multi rctl (layer-while-held k-cancel))
+      (same-hand tap) (unknown-hand hold)
+      (neutral-keys spc) (neutral tap)
+      (timeout hold) (tap-repress-timeout $tr))
+  l (tap-hold-opposite-hand-release $ht
+      (multi @cancel-semicolon l)
+      (multi ralt (layer-while-held l-cancel))
+      (same-hand tap) (unknown-hand hold)
+      (neutral-keys spc) (neutral tap)
+      (timeout hold) (tap-repress-timeout $tr))
+  ; _
+  f8 _
+  y (multi @cancel-semicolon y)
+  u (multi @cancel-semicolon u)
+  i (multi @cancel-semicolon i)
+  o (multi @cancel-semicolon o)
+  p (multi @cancel-semicolon p)
+  h (multi @cancel-semicolon h)
+  ' (multi @cancel-semicolon ')
+  n (multi @cancel-semicolon n)
+  m (multi @cancel-semicolon m)
+  , (multi @cancel-semicolon ,)
+  . (multi @cancel-semicolon .)
+  / (multi @cancel-semicolon /)
+  [ (multi @cancel-semicolon [)
+  ] (multi @cancel-semicolon ])
   \ (multi @cancel-semicolon \)
 )

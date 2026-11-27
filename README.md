@@ -30,10 +30,14 @@ Behavior:
 
 - A homerow key held for 200 ms becomes its modifier and stays active, so the
   other hand can use it for keys, mouse clicks, and key repeat.
-- A same-hand letter or symbol from the QWERTY, home, or bottom row pressed
-  while the modifier is active cancels it: the modifier is released, the homerow
-  letter is typed, then the pressed key is typed. For example, hold S then press
-  A types `sa`, not Alt+a.
+- A same-hand non-mod middle-row letter or symbol pressed while the modifier is
+  active cancels it: the modifier is released, the homerow letter is typed, then
+  the pressed key is typed. For example, hold S then tap D types `sd`, not
+  Alt+d.
+- A same-hand homerow mod key is a tap-hold: tap it to cancel and type both
+  letters, hold it to add its modifier. Hold S (Alt), then hold F (Shift) gives
+  Alt+Shift; S then a tapped F gives `sf`. Three or more same-side mods stack
+  the same way.
 - The number row and every other key force the hold, so either hand's modifier
   works with them: Tab, Caps, Enter, Backspace, modifiers, function keys,
   navigation, numpad, and media keys do not cancel. Alt+Tab, Shift+Backspace,
@@ -216,12 +220,16 @@ per homerow key:
           (neutral-keys spc) (neutral tap)
           (timeout hold) (tap-repress-timeout 200))
 
-  cancel-s (multi @release-all-mods (release-layer s-cancel) s))
+  cancel-s (multi @release-all-mods @release-all-cancel-layers s))
 
 (deflayermap (s-cancel)
-  a (multi @cancel-s a)
-  d (multi @cancel-s d)
-  ...)
+  q (multi @cancel-s q)              ;; non-mod key: cancel immediately
+  a (tap-hold-opposite-hand-release 200
+      (multi @cancel-s a)            ;; tap: cancel and type "sa"
+      (multi lmet (layer-while-held a-cancel))  ;; hold: stack GUI
+      (same-hand tap) (unknown-hand hold)
+      (neutral-keys spc) (neutral tap)
+      (timeout hold)))
 ```
 
 - A same-hand middle-row key pressed before the hold resolves taps immediately.
@@ -229,19 +237,20 @@ per homerow key:
   still held resolves the hold.
 - `(timeout hold)` keeps the modifier active after 200 ms even if no other key
   is pressed, so mouse clicks and held modified keys work.
-- The hold action also activates a per-key cancel layer. On that layer every
-  same-hand letter and symbol from the three middle rows runs `cancel-X`:
-  release all modifiers, drop the cancel layer, tap the homerow letter, then tap
-  the pressed key.
+- The hold action also activates a per-key cancel layer. On that layer, a
+  same-hand non-mod letter or symbol runs `cancel-X` immediately: release the
+  modifiers and cancel layers, tap the homerow letter, then tap the pressed key.
+- A same-hand homerow mod key is a tap-hold on that layer: tap cancels and types
+  both letters, hold adds its modifier and activates its own cancel layer. This
+  is what lets S+F stack as Alt+Shift and S+F+D stack as Alt+Shift+Ctrl.
 - Keys that are not in the cancel layer fall through and receive the modifier.
   This covers the number row, Tab, Caps, Enter, Backspace, modifiers, function
   keys, navigation, and numpad, so either hand's modifier works with them.
 - The opposite-hand homerow keys are mapped to their plain letters on each
   cancel layer. An active modifier therefore composes with them and they repeat
   normally instead of starting a second hold.
-- `(release-layer ...)` drops the cancel layer on the first same-hand key, so
-  later keys in the same hold are normal instead of repeating the homerow
-  letter.
+- The cancel action releases all cancel layers, so later keys in the same hold
+  are normal instead of repeating the homerow letter.
 - `(unknown-hand hold)` makes every key outside the three middle rows force the
   hold, so the number row and all other keys accept either hand's modifier.
 - `(neutral-keys spc)` with `(neutral tap)` keeps Space from activating a
