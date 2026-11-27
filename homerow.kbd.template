@@ -3,19 +3,19 @@
 ;;
 ;; defhands lists only the alphabet and symbol keys on the three middle rows.
 ;; A homerow key becomes its modifier after the hold timeout or when an
-;; opposite-hand middle-row key is pressed and released while it is held, and
-;; stays active for the other hand.
+;; opposite-hand key is pressed and released while it is held, and stays active
+;; for the other hand.
 ;;
-;; A same-hand middle-row letter or symbol cancels an active hold: it releases
-;; the modifiers, types the homerow letter, types the pressed key, and drops
-;; the cancel layers. A same-hand homerow key instead stacks: tap it to cancel,
-;; hold it to add its modifier. S held then F held gives Alt+Shift; S held then
-;; F tapped gives "sf".
+;; A same-hand non-mod middle-row letter or symbol cancels an active hold: it
+;; releases the modifiers, types the homerow letter, types the pressed key, and
+;; drops the cancel layers. A same-hand homerow key instead stacks: tap it to
+;; cancel, hold it to add its modifier. S+F pressed together stacks as
+;; Alt+Shift; S+F tapped types "sf".
 ;;
 ;; Every other key (the number row, Tab, Caps, Enter, Backspace, modifiers,
 ;; function keys, navigation, numpad, media keys) forces the hold, so either
-;; hand's modifier works with it. Space stays a neutral tap while a homerow key
-;; is undecided and receives the modifier after the hold.
+;; hand's modifier works with it. Space stays a tap while a homerow key is
+;; undecided and receives the modifier after the hold.
 ;;
 ;; While a modifier is active, the opposite-hand homerow keys send their plain
 ;; letters, so a modifier composes with them instead of starting a second hold.
@@ -42,19 +42,22 @@
 
   process-unmapped-keys yes
 
+  ;; Let each homerow key's timeout run from its own press. This is what lets
+  ;; S+F pressed close together stack instead of waiting for S to expire first.
+  concurrent-tap-hold yes
+
   ;; Keep this at 0 while F8 switches layers: Kanata 1.12.0 leaves a stale
   ;; history entry after a layer change, so the first homerow key pressed after
   ;; a switch is forced to tap. A single other key press moves past it.
-  ;; Roll protection comes from tap-hold-opposite-hand-release below instead.
   tap-hold-require-prior-idle 0
 )
 
 ;; Only the three middle rows participate in the same-hand rule. B is left
 ;; hand and Y is right hand; the symbol keys follow the same physical split.
 ;;
-;; Keys outside this list are unknown to the hand detector. (unknown-hand hold)
-;; makes them force the hold, so the number row and every other key work with
-;; either hand's modifier.
+;; Keys outside this list are unknown to the hand detector. The tap-hold lists
+;; below make every other key force the hold, so the number row and the rest of
+;; the keyboard work with either hand's modifier.
 (defhands
   (left  q w e r t a s d f g z x c v b lsgt)
   (right y u i o p h j k l ; ' n m , . / [ ] \))
@@ -101,46 +104,38 @@
   cancel-l (multi @release-all-mods @release-all-cancel-layers l)
   cancel-semicolon (multi @release-all-mods @release-all-cancel-layers ;)
 
-  hrm-a (tap-hold-opposite-hand-release $ht a
+  hrm-a (tap-hold-release-tap-keys-release $tr $ht a
       (multi lmet (layer-while-held a-cancel))
-      (same-hand tap) (unknown-hand hold)
-      (neutral-keys spc) (neutral tap)
-      (timeout hold) (tap-repress-timeout $tr))
-  hrm-s (tap-hold-opposite-hand-release $ht s
+      (q w e r t g z x c v b lsgt spc)
+      (s d f))
+  hrm-s (tap-hold-release-tap-keys-release $tr $ht s
       (multi lalt (layer-while-held s-cancel))
-      (same-hand tap) (unknown-hand hold)
-      (neutral-keys spc) (neutral tap)
-      (timeout hold) (tap-repress-timeout $tr))
-  hrm-d (tap-hold-opposite-hand-release $ht d
+      (q w e r t g z x c v b lsgt spc)
+      (a d f))
+  hrm-d (tap-hold-release-tap-keys-release $tr $ht d
       (multi lctl (layer-while-held d-cancel))
-      (same-hand tap) (unknown-hand hold)
-      (neutral-keys spc) (neutral tap)
-      (timeout hold) (tap-repress-timeout $tr))
-  hrm-f (tap-hold-opposite-hand-release $ht f
+      (q w e r t g z x c v b lsgt spc)
+      (a s f))
+  hrm-f (tap-hold-release-tap-keys-release $tr $ht f
       (multi lsft (layer-while-held f-cancel))
-      (same-hand tap) (unknown-hand hold)
-      (neutral-keys spc) (neutral tap)
-      (timeout hold) (tap-repress-timeout $tr))
-  hrm-j (tap-hold-opposite-hand-release $ht j
+      (q w e r t g z x c v b lsgt spc)
+      (a s d))
+  hrm-j (tap-hold-release-tap-keys-release $tr $ht j
       (multi rsft (layer-while-held j-cancel))
-      (same-hand tap) (unknown-hand hold)
-      (neutral-keys spc) (neutral tap)
-      (timeout hold) (tap-repress-timeout $tr))
-  hrm-k (tap-hold-opposite-hand-release $ht k
+      (y u i o p h ' n m , . / [ ] \ spc)
+      (k l ;))
+  hrm-k (tap-hold-release-tap-keys-release $tr $ht k
       (multi rctl (layer-while-held k-cancel))
-      (same-hand tap) (unknown-hand hold)
-      (neutral-keys spc) (neutral tap)
-      (timeout hold) (tap-repress-timeout $tr))
-  hrm-l (tap-hold-opposite-hand-release $ht l
+      (y u i o p h ' n m , . / [ ] \ spc)
+      (j l ;))
+  hrm-l (tap-hold-release-tap-keys-release $tr $ht l
       (multi ralt (layer-while-held l-cancel))
-      (same-hand tap) (unknown-hand hold)
-      (neutral-keys spc) (neutral tap)
-      (timeout hold) (tap-repress-timeout $tr))
-  hrm-semicolon (tap-hold-opposite-hand-release $ht ;
+      (y u i o p h ' n m , . / [ ] \ spc)
+      (j k ;))
+  hrm-semicolon (tap-hold-release-tap-keys-release $tr $ht ;
       (multi rmet (layer-while-held semicolon-cancel))
-      (same-hand tap) (unknown-hand hold)
-      (neutral-keys spc) (neutral tap)
-      (timeout hold) (tap-repress-timeout $tr))
+      (y u i o p h ' n m , . / [ ] \ spc)
+      (j k l))
 )
 
 ;; A held: same-hand HRMs stack; other same-hand keys cancel; opposite HRMs are plain.

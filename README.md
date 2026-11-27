@@ -35,9 +35,9 @@ Behavior:
   the pressed key is typed. For example, hold S then tap D types `sd`, not
   Alt+d.
 - A same-hand homerow mod key is a tap-hold: tap it to cancel and type both
-  letters, hold it to add its modifier. Hold S (Alt), then hold F (Shift) gives
-  Alt+Shift; S then a tapped F gives `sf`. Three or more same-side mods stack
-  the same way.
+  letters, hold it to add its modifier. Hold S (Alt) and F (Shift) together for
+  Alt+Shift, even when they are pressed close together; tap F instead to type
+  `sf`. Three or more same-side mods stack the same way.
 - The number row and every other key force the hold, so either hand's modifier
   works with them: Tab, Caps, Enter, Backspace, modifiers, function keys,
   navigation, numpad, and media keys do not cancel. Alt+Tab, Shift+Backspace,
@@ -214,11 +214,10 @@ per homerow key:
 
 ```lisp
 (defalias
-  hrm-s (tap-hold-opposite-hand-release 200 s
+  hrm-s (tap-hold-release-tap-keys-release 200 200 s
           (multi lalt (layer-while-held s-cancel))
-          (same-hand tap) (unknown-hand hold)
-          (neutral-keys spc) (neutral tap)
-          (timeout hold) (tap-repress-timeout 200))
+          (q w e r t g z x c v b lsgt spc)  ;; same-hand non-mods: tap on press
+          (a d f))                          ;; same-hand HRMs: tap on release
 
   cancel-s (multi @release-all-mods @release-all-cancel-layers s))
 
@@ -232,29 +231,28 @@ per homerow key:
       (timeout hold)))
 ```
 
-- A same-hand middle-row key pressed before the hold resolves taps immediately.
-- An opposite-hand key that is pressed and released while the homerow key is
-  still held resolves the hold.
-- `(timeout hold)` keeps the modifier active after 200 ms even if no other key
-  is pressed, so mouse clicks and held modified keys work.
+- A same-hand non-mod letter or symbol is in the tap-on-press list, so it taps
+  the homerow key immediately. Space is in that list too.
+- A same-hand homerow mod key is in the tap-on-press-then-release list: a tap
+  resolves as tap when it is released, while holding it lets both keys time out
+  into modifiers and stack.
+- `concurrent-tap-hold yes` makes each homerow key's timeout start when it is
+  pressed, so S+F pressed together stack instead of waiting for S first.
+- Every other key holds on press and release, or on the hold timeout. This
+  covers the number row, Tab, Caps, Enter, Backspace, modifiers, function keys,
+  navigation, and numpad, so either hand's modifier works with them.
 - The hold action also activates a per-key cancel layer. On that layer, a
   same-hand non-mod letter or symbol runs `cancel-X` immediately: release the
   modifiers and cancel layers, tap the homerow letter, then tap the pressed key.
 - A same-hand homerow mod key is a tap-hold on that layer: tap cancels and types
-  both letters, hold adds its modifier and activates its own cancel layer. This
-  is what lets S+F stack as Alt+Shift and S+F+D stack as Alt+Shift+Ctrl.
-- Keys that are not in the cancel layer fall through and receive the modifier.
-  This covers the number row, Tab, Caps, Enter, Backspace, modifiers, function
-  keys, navigation, and numpad, so either hand's modifier works with them.
+  both letters, hold adds its modifier and activates its own cancel layer.
 - The opposite-hand homerow keys are mapped to their plain letters on each
   cancel layer. An active modifier therefore composes with them and they repeat
   normally instead of starting a second hold.
 - The cancel action releases all cancel layers, so later keys in the same hold
   are normal instead of repeating the homerow letter.
-- `(unknown-hand hold)` makes every key outside the three middle rows force the
-  hold, so the number row and all other keys accept either hand's modifier.
 - `(neutral-keys spc)` with `(neutral tap)` keeps Space from activating a
-  modifier while the homerow key is still undecided. Space does not cancel an
+  modifier while a homerow key is still undecided. Space does not cancel an
   active modifier.
 
 `tap-hold-opposite-hand-release` waits for the interrupting key's release so
@@ -273,8 +271,8 @@ typing:
 | A S D F G                   | H J K L `;` `'`       |
 | Z X C V B, `lsgt` (ISO key) | N M `,` `.` `/`       |
 
-Every key outside this list is unknown to the hand detector.
-`(unknown-hand hold)` makes it force the hold, which is why the number row, Tab,
+Every key outside this list is outside the same-hand tap lists, so it holds on
+press and release or on the hold timeout. That is why the number row, Tab,
 Caps, Enter, Backspace, modifiers, function keys, navigation, numpad, and media
 keys work with either hand's modifier. Space is neutral.
 
