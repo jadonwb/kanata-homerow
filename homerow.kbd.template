@@ -1,9 +1,20 @@
-;; Kanata Bilateral Homerow Mods (QMK-style)
+;; Kanata Bilateral Homerow Mods (QMK/ZMK-style)
 ;; GACS order: GUI, Alt, Ctrl, Shift (left) | Shift, Ctrl, Alt, GUI (right)
 ;;
-;; Uses tap-hold-keys with same-hand tap-on-press for bilateral safety.
-;; Opposite-hand / unknown keys use PermissiveHold: the decision is deferred
-;; until the interrupting key is released (or the hold timeout expires).
+;; defhands lists only the alphabet and symbol keys on the three middle rows.
+;; A homerow key becomes its modifier after the hold timeout or when an
+;; opposite-hand middle-row key is pressed and released while it is held, and
+;; stays active for the other hand. A same-hand middle-row letter or symbol
+;; cancels an active hold: it releases the modifier, types the homerow letter,
+;; types the pressed key, and drops the cancel layer.
+;;
+;; Every other key (the number row, Tab, Caps, Enter, Backspace, modifiers,
+;; function keys, navigation, numpad, media keys) forces the hold, so either
+;; hand's modifier works with it. Space stays a neutral tap while a homerow key
+;; is undecided and receives the modifier after the hold.
+;;
+;; While a modifier is active, the opposite-hand homerow keys send their plain
+;; letters, so a modifier composes with them instead of starting a second hold.
 ;;
 ;; Requires Kanata v1.12.0+
 ;;
@@ -27,54 +38,200 @@
 
   process-unmapped-keys yes
 
-  ;; Fast typing guard: if any key was pressed within 150ms of a homerow key,
-  ;; immediately resolve as tap to prevent accidental modifier activation.
-  tap-hold-require-prior-idle 150
+  ;; Keep this at 0 while F8 switches layers: Kanata 1.12.0 leaves a stale
+  ;; history entry after a layer change, so the first homerow key pressed after
+  ;; a switch is forced to tap. A single other key press moves past it.
+  ;; Roll protection comes from tap-hold-opposite-hand-release below instead.
+  tap-hold-require-prior-idle 0
 )
 
+;; Only the three middle rows participate in the same-hand rule. B and the
+;; left modifiers are left hand; Y and the right modifiers are right hand.
+;;
+;; Keys outside this list are unknown to the hand detector. (unknown-hand hold)
+;; makes them force the hold, so the number row and every other key work with
+;; either hand's modifier.
+(defhands
+  (left  q w e r t a s d f g z x c v b lsgt)
+  (right y u i o p h j k l ; ' n m , . / [ ] \))
+
 (defsrc
-  caps a   s   d   f   j   k   l   ;
+  caps a   s   d   f   j   k   l   ;   f8
 )
 
 (deflayer base
-  @cap  @a   @s   @d   @f   @j   @k   @l   @;
+  caps  @hrm-a   @hrm-s   @hrm-d   @hrm-f   @hrm-j   @hrm-k   @hrm-l   @hrm-semicolon   @disable-hrm
 )
 
 (deflayer nohrm
-  ;; Hold Caps to temporarily disable all homerow mods.
-  ;; All keys pass through unmodified.
-  @cap  a    s    d    f    j    k    l    ;
+  ;; Plain keys: homerow mods are off. F8 switches back to base.
+  caps  a   s   d   f   j   k   l   ;   @enable-hrm
 )
 
 (defvar
   tr 200  ;; tap-repress timeout (double-tap repeat window)
-  ht 200  ;; hold timeout
+  ht 200  ;; hold timeout; a lone hold activates the modifier
 )
 
-;; Same-hand keys in tap-on-press trigger an immediate tap, which protects rolls.
-;; All unlisted keys use PermissiveHold.
-
 (defalias
-  ;; Caps: tap sends CapsLock, hold temporarily disables homerow mods.
-  cap (tap-hold $tr 300 caps (layer-while-held nohrm))
+  ;; F8 permanently switches homerow mods off/on.
+  disable-hrm (layer-switch nohrm)
+  enable-hrm  (layer-switch base)
 
-  ;; Left hand homerow mods (GACS order).
-  a (tap-hold-keys $tr $ht a lmet
-     (tap-on-press q w e r t a s d f g z x c v b))
-  s (tap-hold-keys $tr $ht s lalt
-     (tap-on-press q w e r t a s d f g z x c v b))
-  d (tap-hold-keys $tr $ht d lctl
-     (tap-on-press q w e r t a s d f g z x c v b))
-  f (tap-hold-keys $tr $ht f lsft
-     (tap-on-press q w e r t a s d f g z x c v b))
+  ;; Cancel helpers: release every modifier, drop the cancel layer, then type
+  ;; the homerow letter before the key that caused the cancel.
+  release-all-mods (multi
+    (release-key lsft) (release-key rsft)
+    (release-key lalt) (release-key ralt)
+    (release-key lctl) (release-key rctl)
+    (release-key lmet) (release-key rmet))
+  cancel-a (multi @release-all-mods (release-layer a-cancel) a)
+  cancel-s (multi @release-all-mods (release-layer s-cancel) s)
+  cancel-d (multi @release-all-mods (release-layer d-cancel) d)
+  cancel-f (multi @release-all-mods (release-layer f-cancel) f)
+  cancel-j (multi @release-all-mods (release-layer j-cancel) j)
+  cancel-k (multi @release-all-mods (release-layer k-cancel) k)
+  cancel-l (multi @release-all-mods (release-layer l-cancel) l)
+  cancel-semicolon (multi @release-all-mods (release-layer semicolon-cancel) ;)
 
-  ;; Right hand homerow mods (mirrored GACS order).
-  j (tap-hold-keys $tr $ht j rsft
-     (tap-on-press y u i o p h j k l ; n m , . /))
-  k (tap-hold-keys $tr $ht k rctl
-     (tap-on-press y u i o p h j k l ; n m , . /))
-  l (tap-hold-keys $tr $ht l ralt
-     (tap-on-press y u i o p h j k l ; n m , . /))
-  ; (tap-hold-keys $tr $ht ; rmet
-     (tap-on-press y u i o p h j k l ; n m , . /))
+  hrm-a (tap-hold-opposite-hand-release $ht a
+      (multi lmet (layer-while-held a-cancel))
+      (same-hand tap) (unknown-hand hold)
+      (neutral-keys spc) (neutral tap)
+      (timeout hold) (tap-repress-timeout $tr))
+  hrm-s (tap-hold-opposite-hand-release $ht s
+      (multi lalt (layer-while-held s-cancel))
+      (same-hand tap) (unknown-hand hold)
+      (neutral-keys spc) (neutral tap)
+      (timeout hold) (tap-repress-timeout $tr))
+  hrm-d (tap-hold-opposite-hand-release $ht d
+      (multi lctl (layer-while-held d-cancel))
+      (same-hand tap) (unknown-hand hold)
+      (neutral-keys spc) (neutral tap)
+      (timeout hold) (tap-repress-timeout $tr))
+  hrm-f (tap-hold-opposite-hand-release $ht f
+      (multi lsft (layer-while-held f-cancel))
+      (same-hand tap) (unknown-hand hold)
+      (neutral-keys spc) (neutral tap)
+      (timeout hold) (tap-repress-timeout $tr))
+  hrm-j (tap-hold-opposite-hand-release $ht j
+      (multi rsft (layer-while-held j-cancel))
+      (same-hand tap) (unknown-hand hold)
+      (neutral-keys spc) (neutral tap)
+      (timeout hold) (tap-repress-timeout $tr))
+  hrm-k (tap-hold-opposite-hand-release $ht k
+      (multi rctl (layer-while-held k-cancel))
+      (same-hand tap) (unknown-hand hold)
+      (neutral-keys spc) (neutral tap)
+      (timeout hold) (tap-repress-timeout $tr))
+  hrm-l (tap-hold-opposite-hand-release $ht l
+      (multi ralt (layer-while-held l-cancel))
+      (same-hand tap) (unknown-hand hold)
+      (neutral-keys spc) (neutral tap)
+      (timeout hold) (tap-repress-timeout $tr))
+  hrm-semicolon (tap-hold-opposite-hand-release $ht ;
+      (multi rmet (layer-while-held semicolon-cancel))
+      (same-hand tap) (unknown-hand hold)
+      (neutral-keys spc) (neutral tap)
+      (timeout hold) (tap-repress-timeout $tr))
+)
+
+;; A held: same-hand middle-row keys cancel; opposite homerow keys are plain.
+(deflayermap (a-cancel)
+  caps _ a _ s (multi @cancel-a s)
+  d (multi @cancel-a d) f (multi @cancel-a f) j j
+  k k l l ; ;
+  f8 _ q (multi @cancel-a q) w (multi @cancel-a w)
+  e (multi @cancel-a e) r (multi @cancel-a r) t (multi @cancel-a t)
+  g (multi @cancel-a g) z (multi @cancel-a z) x (multi @cancel-a x)
+  c (multi @cancel-a c) v (multi @cancel-a v) b (multi @cancel-a b)
+  lsgt (multi @cancel-a lsgt)
+)
+
+;; S held: same-hand middle-row keys cancel; opposite homerow keys are plain.
+(deflayermap (s-cancel)
+  caps _ a (multi @cancel-s a) s _
+  d (multi @cancel-s d) f (multi @cancel-s f) j j
+  k k l l ; ;
+  f8 _ q (multi @cancel-s q) w (multi @cancel-s w)
+  e (multi @cancel-s e) r (multi @cancel-s r) t (multi @cancel-s t)
+  g (multi @cancel-s g) z (multi @cancel-s z) x (multi @cancel-s x)
+  c (multi @cancel-s c) v (multi @cancel-s v) b (multi @cancel-s b)
+  lsgt (multi @cancel-s lsgt)
+)
+
+;; D held: same-hand middle-row keys cancel; opposite homerow keys are plain.
+(deflayermap (d-cancel)
+  caps _ a (multi @cancel-d a) s (multi @cancel-d s)
+  d _ f (multi @cancel-d f) j j
+  k k l l ; ;
+  f8 _ q (multi @cancel-d q) w (multi @cancel-d w)
+  e (multi @cancel-d e) r (multi @cancel-d r) t (multi @cancel-d t)
+  g (multi @cancel-d g) z (multi @cancel-d z) x (multi @cancel-d x)
+  c (multi @cancel-d c) v (multi @cancel-d v) b (multi @cancel-d b)
+  lsgt (multi @cancel-d lsgt)
+)
+
+;; F held: same-hand middle-row keys cancel; opposite homerow keys are plain.
+(deflayermap (f-cancel)
+  caps _ a (multi @cancel-f a) s (multi @cancel-f s)
+  d (multi @cancel-f d) f _ j j
+  k k l l ; ;
+  f8 _ q (multi @cancel-f q) w (multi @cancel-f w)
+  e (multi @cancel-f e) r (multi @cancel-f r) t (multi @cancel-f t)
+  g (multi @cancel-f g) z (multi @cancel-f z) x (multi @cancel-f x)
+  c (multi @cancel-f c) v (multi @cancel-f v) b (multi @cancel-f b)
+  lsgt (multi @cancel-f lsgt)
+)
+
+;; J held: same-hand middle-row keys cancel; opposite homerow keys are plain.
+(deflayermap (j-cancel)
+  caps _ a a s s
+  d d f f j _
+  k (multi @cancel-j k) l (multi @cancel-j l) ; (multi @cancel-j ;)
+  f8 _ y (multi @cancel-j y) u (multi @cancel-j u)
+  i (multi @cancel-j i) o (multi @cancel-j o) p (multi @cancel-j p)
+  h (multi @cancel-j h) ' (multi @cancel-j ') n (multi @cancel-j n)
+  m (multi @cancel-j m) , (multi @cancel-j ,) . (multi @cancel-j .)
+  / (multi @cancel-j /) [ (multi @cancel-j [) ] (multi @cancel-j ])
+  \ (multi @cancel-j \)
+)
+
+;; K held: same-hand middle-row keys cancel; opposite homerow keys are plain.
+(deflayermap (k-cancel)
+  caps _ a a s s
+  d d f f j (multi @cancel-k j)
+  k _ l (multi @cancel-k l) ; (multi @cancel-k ;)
+  f8 _ y (multi @cancel-k y) u (multi @cancel-k u)
+  i (multi @cancel-k i) o (multi @cancel-k o) p (multi @cancel-k p)
+  h (multi @cancel-k h) ' (multi @cancel-k ') n (multi @cancel-k n)
+  m (multi @cancel-k m) , (multi @cancel-k ,) . (multi @cancel-k .)
+  / (multi @cancel-k /) [ (multi @cancel-k [) ] (multi @cancel-k ])
+  \ (multi @cancel-k \)
+)
+
+;; L held: same-hand middle-row keys cancel; opposite homerow keys are plain.
+(deflayermap (l-cancel)
+  caps _ a a s s
+  d d f f j (multi @cancel-l j)
+  k (multi @cancel-l k) l _ ; (multi @cancel-l ;)
+  f8 _ y (multi @cancel-l y) u (multi @cancel-l u)
+  i (multi @cancel-l i) o (multi @cancel-l o) p (multi @cancel-l p)
+  h (multi @cancel-l h) ' (multi @cancel-l ') n (multi @cancel-l n)
+  m (multi @cancel-l m) , (multi @cancel-l ,) . (multi @cancel-l .)
+  / (multi @cancel-l /) [ (multi @cancel-l [) ] (multi @cancel-l ])
+  \ (multi @cancel-l \)
+)
+
+;; ; held: same-hand middle-row keys cancel; opposite homerow keys are plain.
+(deflayermap (semicolon-cancel)
+  caps _ a a s s
+  d d f f j (multi @cancel-semicolon j)
+  k (multi @cancel-semicolon k) l (multi @cancel-semicolon l) ; _
+  f8 _ y (multi @cancel-semicolon y) u (multi @cancel-semicolon u)
+  i (multi @cancel-semicolon i) o (multi @cancel-semicolon o) p (multi @cancel-semicolon p)
+  h (multi @cancel-semicolon h) ' (multi @cancel-semicolon ') n (multi @cancel-semicolon n)
+  m (multi @cancel-semicolon m) , (multi @cancel-semicolon ,) . (multi @cancel-semicolon .)
+  / (multi @cancel-semicolon /) [ (multi @cancel-semicolon [) ] (multi @cancel-semicolon ])
+  \ (multi @cancel-semicolon \)
 )

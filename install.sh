@@ -177,6 +177,15 @@ fi
 
 config="$(<"$CONFIG_TEMPLATE")"
 config="${config//\{\{DEVICE_CONFIG\}\}/$DEVICE_CONFIG}"
+
+# Keep the previous generated config when its content changes, so a local tweak
+# is never lost silently.
+if [[ -f "$CONFIG_FILE" ]] && ! cmp -s <(printf '%s\n' "$config") "$CONFIG_FILE"; then
+    backup="$CONFIG_FILE.bak.$(date +%Y%m%d-%H%M%S)"
+    cp -- "$CONFIG_FILE" "$backup"
+    echo "→ Backup: $backup"
+fi
+
 printf '%s\n' "$config" >"$CONFIG_FILE"
 
 service="$(<"$SERVICE_TEMPLATE")"
