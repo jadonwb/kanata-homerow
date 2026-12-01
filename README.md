@@ -101,10 +101,27 @@ service to work.
 
 ## Install
 
+### Linux
+
 ```bash
 cd ~/c/kanata-homerow
 ./install.sh
 ```
+
+### Windows
+
+Install Kanata v1.12.0+ (e.g. `kanata.exe` and `kanata-cli.exe` in
+`%LOCALAPPDATA%\Programs\Kanata\`), then run:
+
+```powershell
+cd ~\c\kanata-homerow
+powershell -ExecutionPolicy Bypass -File .\install.ps1
+```
+
+This renders `homerow.kbd.template` (omitting Linux-only `defcfg` entries) to
+`%USERPROFILE%\.config\kanata\homerow.kbd`, validates it with `kanata-cli.exe`,
+writes a single-instance launcher (`start-kanata.ps1`), registers the
+`KanataHomerow` logon Scheduled Task, and starts Kanata.
 
 By default, Kanata uses its own keyboard-only device detection rather than
 hard-coding whichever keyboard happened to exist during installation.
