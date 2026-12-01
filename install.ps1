@@ -19,7 +19,7 @@ $ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $TemplateFile = Join-Path $ScriptDir 'homerow.kbd.template'
 $ConfigDir = Join-Path $env:USERPROFILE '.config\kanata'
 $ConfigFile = Join-Path $ConfigDir 'homerow.kbd'
-$LauncherFile = Join-Path $ConfigDir 'start-kanata.ps1'
+$LegacyLauncherFile = Join-Path $ConfigDir 'start-kanata.ps1'
 $TaskName = 'KanataHomerow'
 $LegacyTaskName = 'Kanata Home Row Mods'
 
@@ -77,33 +77,11 @@ if (Test-Path -LiteralPath $KanataCli) {
     }
 }
 
-# Write single-instance launcher script
-$launcherContent = @"
-`$ErrorActionPreference = 'Stop'
-`$exe = '$KanataPath'
-`$cfg = '$ConfigFile'
-`$log = '$(Join-Path $ConfigDir 'startup.log')'
+# Remove legacy PowerShell launcher if present (running kanata.exe directly avoids spawning a console window)
+Remove-Item -Force -ErrorAction SilentlyContinue $LegacyLauncherFile
 
-try {
-    # Ensure only one Kanata instance runs at a time.
-    Get-CimInstance Win32_Process -Filter "name='kanata.exe'" |
-        ForEach-Object { Stop-Process -Id `$_.ProcessId -Force -ErrorAction SilentlyContinue }
-    Start-Sleep -Milliseconds 400
-
-    `$p = Start-Process -FilePath `$exe -ArgumentList @('--cfg', ('"' + `$cfg + '"')) -WorkingDirectory (Split-Path `$cfg) -WindowStyle Hidden -PassThru
-    Start-Sleep -Seconds 2
-    `$p.Refresh()
-    if (`$p.HasExited) {
-        throw "Kanata exited immediately with code `$(`$p.ExitCode)"
-    }
-    Add-Content -LiteralPath `$log -Value "`$(Get-Date -Format o) Started Kanata pid=`$(`$p.Id)"
-} catch {
-    Add-Content -LiteralPath `$log -Value "`$(Get-Date -Format o) ERROR: `$_"
-    exit 1
-}
-"@
-[System.IO.File]::WriteAllText($LauncherFile, $launcherContent, [System.Text.UTF8Encoding]::new($false))
-Write-Host "-> Wrote $LauncherFile"
+# Stop any running kanata.exe instances before updating the task
+Get-Process -Name kanata -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
 
 # Clean up legacy task if present
 foreach ($old in @($LegacyTaskName, $TaskName)) {
@@ -113,8 +91,9 @@ foreach ($old in @($LegacyTaskName, $TaskName)) {
     }
 }
 
-# Register Scheduled Task for current user logon
-$action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$LauncherFile`""
+# Register Scheduled Task for current user logon (runs kanata.exe directly: GUI subsystem = no console window;
+# MultipleInstances=IgnoreNew prevents duplicate instances)
+$action = New-ScheduledTaskAction -Execute $KanataPath -Argument "--cfg `"$ConfigFile`"" -WorkingDirectory $ConfigDir
 $currentUser = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name
 $trigger = New-ScheduledTaskTrigger -AtLogOn -User $currentUser
 $settings = New-ScheduledTaskSettingsSet `
@@ -131,7 +110,10 @@ Write-Host "-> Registered Scheduled Task '$TaskName'"
 if (-not $NoStart) {
     Write-Host "-> Starting Kanata via Scheduled Task '$TaskName'"
     Start-ScheduledTask -TaskName $TaskName
-    Start-Sleep -Seconds 3
+    Start-Sleep -Seconds 2
     $procs = Get-Process -Name kanata -ErrorAction SilentlyContinue
+    if (-not $procs) {
+        throw "Kanata did not start."
+    }
     Write-Host "-> Running Kanata processes: $($procs.Count) (PID: $($procs.Id -join ', '))"
 }

@@ -120,8 +120,9 @@ powershell -ExecutionPolicy Bypass -File .\install.ps1
 
 This renders `homerow.kbd.template` (omitting Linux-only `defcfg` entries) to
 `%USERPROFILE%\.config\kanata\homerow.kbd`, validates it with `kanata-cli.exe`,
-writes a single-instance launcher (`start-kanata.ps1`), registers the
-`KanataHomerow` logon Scheduled Task, and starts Kanata.
+registers the `KanataHomerow` logon Scheduled Task (launching `kanata.exe`
+directly with no console window and `MultipleInstances=IgnoreNew`), and starts
+Kanata.
 
 By default, Kanata uses its own keyboard-only device detection rather than
 hard-coding whichever keyboard happened to exist during installation.
